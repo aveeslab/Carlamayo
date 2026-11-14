@@ -92,6 +92,9 @@ TRACKER_HOLD_BRAKE = 1.0
 # the plan does not request a stop.
 TRACKER_FF_THROTTLE_AT_ZERO = 0.36
 TRACKER_FF_THROTTLE_PER_MPS = 0.0167
+# The feedforward fades to zero as the ego exceeds the planned speed by this much, so a
+# slowing plan brakes (on Bench2Drive the ego coasted into a stopped car otherwise).
+TRACKER_FF_FADE_MPS = 0.5
 # Replanning every tick (--control-steps 1) always sits at the plan's first 0.1 s step,
 # which from rest is below the stop speed, so the ego never pulls away. That mode reads
 # the speed this many steps ahead instead; the official cycle and --async read the
@@ -99,6 +102,8 @@ TRACKER_FF_THROTTLE_PER_MPS = 0.0167
 PER_TICK_SPEED_LEAD_STEPS = 10
 # A plan made at rest often waits 1-3 s before moving. Driving only its first steps and
 # replanning from rest pushes that start back every time, so the ego never pulls away.
-# Such a plan is followed from its start when the start is within this many seconds;
-# longer waits (mostly yields) still hold.
+# Such a plan is followed from its start when it reaches TRACKER_LAUNCH_MIN_SPEED_MPS
+# within this many seconds; longer waits (mostly yields) and plans that only creep
+# ("remain stopped" with a few cm/s of drift) still hold.
 TRACKER_LAUNCH_WINDOW_S = 3.0
+TRACKER_LAUNCH_MIN_SPEED_MPS = 1.0

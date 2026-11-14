@@ -33,12 +33,20 @@ def test_planned_stop_brakes_while_moving_and_holds_once_stopped():
     assert stopped.hold_active and stopped.brake == cfg.TRACKER_HOLD_BRAKE
 
 
-def test_plan_from_rest_is_followed_from_its_start_unless_the_wait_is_long():
-    soon = _straight_path([0.0] * 15 + [1.0] * 49)
+def test_plan_from_rest_is_followed_from_its_start_unless_it_waits_long_or_only_creeps():
+    soon = _straight_path([0.0] * 15 + [0.5] * 3 + [1.5] * 46)
     command = TrajectoryTracker().command(soon, [0, 0, 0], 0.0, 0.0, trajectory_time_index=2)
     assert command.speed_index == 17 and command.throttle > 0.0
-    late = _straight_path([0.0] * 35 + [1.0] * 29)
+    late = _straight_path([0.0] * 35 + [2.0] * 29)
     assert TrajectoryTracker().command(late, [0, 0, 0], 0.0, 0.0).hold_active
+    creep = _straight_path([0.0] * 15 + [0.5] * 49)
+    assert TrajectoryTracker().command(creep, [0, 0, 0], 0.0, 0.0).hold_active
+
+
+def test_brakes_when_faster_than_a_slowing_plan():
+    # 1.3 m/s against a 0.9 m/s plan: the feedforward alone would still hold ~0.24 throttle.
+    command = TrajectoryTracker().command(_straight_path([0.9] * 64), [0, 0, 0], 0.0, 1.3)
+    assert command.throttle == 0.0 and command.brake > 0.0
 
 
 def test_throttle_feedforward_holds_the_planned_speed():

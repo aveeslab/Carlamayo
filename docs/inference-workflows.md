@@ -61,11 +61,12 @@ plan's speed at the current 0.1 s step. Until the first plan after a spawn or
 respawn, the ego coasts on a bootstrap throttle: 0.45 rather than the official 0.25,
 which leaves the 0.9.16 MKZ in neutral until after the first plan. Two more CARLA
 0.9.16 calibrations are added: a throttle feedforward measured for the 0.9.16 MKZ, which barely moves on
-the official PID alone, and, when replanning every tick, the speed target is read 1 s
+the official PID alone (it fades out once the ego is faster than the plan, so slowing
+still brakes), and, when replanning every tick, the speed target is read 1 s
 ahead on the plan (the first 0.1 s step is below the stop speed from rest).
-A plan made at rest that starts moving within 3 s (`TRACKER_LAUNCH_WINDOW_S`) is
-followed from that start; otherwise every replan from rest would push the start back
-and the ego would never pull away.
+A plan made at rest that pulls away (reaches 1 m/s) within 3 s
+(`TRACKER_LAUNCH_WINDOW_S`) is followed from where it starts moving; otherwise every
+replan from rest would push the start back and the ego would never pull away.
 Start CARLA:
 
 ```bash
