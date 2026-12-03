@@ -63,7 +63,8 @@ class RunRecorder:
 
     Camera JPEGs and ``trajectory.json`` use the ``data_collect.py`` layout, so a
     recording replays directly with ``--loop open --data-root <dir>``. Per-tick
-    model and control state goes to ``records.jsonl``. Both are kept on disk while
+    model and control state goes to ``records.jsonl``, and each inference's CoT to
+    ``CoT.json`` keyed by the frame id the model saw. All are kept on disk while
     recording, because CARLA's Traffic Manager can abort the whole process.
     """
 
@@ -75,6 +76,8 @@ class RunRecorder:
         for name in self.camera_names:
             os.makedirs(os.path.join(output_dir, name), exist_ok=True)
         self.poses = {}
+        self.cots = {}
+        self._frame_ids = {}  # loop frame_count -> CARLA frame id
         self._records = open(os.path.join(output_dir, "records.jsonl"), "w", buffering=1)
         # JPEG encoding (~60 ms per tick for six 1080p cameras) runs on a writer thread;
         # OpenCV releases the GIL, so it overlaps inference and the next simulation tick.
@@ -86,10 +89,18 @@ class RunRecorder:
             key: round(float(pose[key]), 6) for key in ("x", "y", "z", "pitch", "yaw", "roll")
         }
         if len(self.poses) % self.TRAJECTORY_SAVE_EVERY == 0:
-            self._save_trajectory()
+            self._save_json()
 
     def add_record(self, record):
         self._records.write(json.dumps(record, default=_to_jsonable) + "\n")
+        if "frame_count" in record:
+            self._frame_ids[record["frame_count"]] = record["frame_id"]
+        inference = record.get("inference") or {}
+        if "cot" in inference:
+            # Async results arrive ticks after their inputs: key by the submitted frame,
+            # so the CoT pairs with camera_*/<frame_id>.jpg it was reasoned from.
+            frame_id = self._frame_ids.get(inference.get("frame_submitted"), record["frame_id"])
+            self.cots[int(frame_id)] = inference["cot"]
 
     def _write_images(self, frame_id, images_rgb):
         for name, image in zip(self.camera_names, images_rgb):
@@ -101,13 +112,14 @@ class RunRecorder:
     def close(self):
         self._writer.shutdown(wait=True)
         self._records.close()
-        self._save_trajectory()
+        self._save_json()
 
-    def _save_trajectory(self):
-        path = os.path.join(self.output_dir, "trajectory.json")
-        with open(path + ".tmp", "w") as f:
-            json.dump(self.poses, f, indent=4)
-        os.replace(path + ".tmp", path)
+    def _save_json(self):
+        for name, data in (("trajectory.json", self.poses), ("CoT.json", self.cots)):
+            path = os.path.join(self.output_dir, name)
+            with open(path + ".tmp", "w") as f:
+                json.dump(data, f, indent=4)
+            os.replace(path + ".tmp", path)
 
 
 def _to_jsonable(value):

@@ -150,6 +150,8 @@ model saw and what the controller did:
   CoT, and trajectory of each new inference, trajectory age, raw and applied
   controls, and ground truth for nearby actors (Alpamayo-frame position plus
   OpenDRIVE road/lane ids and a same-lane flag).
+- `<dir>/CoT.json`, the CoT of every inference keyed by the frame id of its input
+  (an async result is filed under the frame it was submitted at).
 
 ```bash
 python carlamayo.py --loop closed --version 1.5 --record-dir runs/closed_001

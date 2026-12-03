@@ -72,3 +72,18 @@ def test_run_recorder_keeps_a_replayable_trajectory_before_close(tmp_path, monke
     _, frame_ids = load_trajectory_index(tmp_path)
     assert frame_ids == [1, 2]
     assert json.loads((tmp_path / "records.jsonl").read_text()) == {"frame_id": 2}
+
+
+def test_run_recorder_keys_cot_by_the_frame_the_model_saw(tmp_path):
+    recorder = RunRecorder(tmp_path, ["cam_a"])
+    recorder.add_record({"frame_id": 100, "frame_count": 5, "inference": None})
+    recorder.add_record(
+        {"frame_id": 101, "frame_count": 6, "inference": {"frame_submitted": 6, "cot": "sync"}}
+    )
+    # An async result submitted at frame_count 5 arrives two ticks later.
+    recorder.add_record(
+        {"frame_id": 103, "frame_count": 8, "inference": {"frame_submitted": 5, "cot": "async"}}
+    )
+    recorder.close()
+
+    assert json.loads((tmp_path / "CoT.json").read_text()) == {"100": "async", "101": "sync"}
