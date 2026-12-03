@@ -408,7 +408,7 @@ def run(adapter, args):
             )
             draw_pygame_ui(latest_ui_frame, latest_telemetry)
 
-        while True:
+        while not args.max_frames or frame_count < args.max_frames:
             if pygame_ui is not None:
                 if not pygame_ui.process_events(nav_state):
                     print("\nPygame UI requested shutdown.")

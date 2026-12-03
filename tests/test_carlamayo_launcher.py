@@ -49,6 +49,11 @@ def test_control_steps_is_sync_closed_loop_only_and_bounded():
             carlamayo.main(["--version", "2", "--loop", "closed", *extra])
 
 
+def test_max_frames_must_be_positive():
+    with pytest.raises(SystemExit):
+        carlamayo.main(["--version", "2", "--loop", "closed", "--max-frames", "0"])
+
+
 def test_max_gpu_memory_caps_each_gpu_and_offloads_the_rest_to_cpu(monkeypatch):
     import torch
 

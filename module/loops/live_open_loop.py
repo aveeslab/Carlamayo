@@ -220,7 +220,7 @@ def run(adapter, args):
         print("-" * 60)
 
         frame_count = 0
-        while True:
+        while not args.max_frames or frame_count < args.max_frames:
             carla_if.tick()
             frame_count += 1
 

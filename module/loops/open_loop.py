@@ -63,8 +63,10 @@ def run(adapter, args):
 
     trajectory, frame_ids = load_trajectory_index(args.data_root)
     start_index = max(adapter.frame_ticks)
-    frames_to_process = max(0, len(frame_ids) - start_index)
     print(f"\nTotal recorded frames: {len(frame_ids)}")
+    if args.max_frames:
+        frame_ids = frame_ids[: start_index + args.max_frames]
+    frames_to_process = max(0, len(frame_ids) - start_index)
     print(f"Frames selected for inference: {frames_to_process}")
     if frames_to_process == 0:
         print("Not enough frames to build the requested camera history.")

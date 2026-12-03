@@ -159,6 +159,8 @@ python carlamayo.py --loop open --version 1.5 --data-root runs/closed_001
 ```
 
 Recording writes one JPEG per camera per tick, which slows the loop.
+`--max-frames N` ends any loop after N frames: N simulation ticks (0.1 s each) in
+closed and live-open loop, N replayed frames in open loop.
 
 ## 6. NVIDIA Original Test Scripts
 

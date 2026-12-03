@@ -68,6 +68,9 @@ def build_parser(preset_loop=None):
                         default="magma", help="Preferred CUDA linalg backend.")
     parser.add_argument("--output-video", default=None,
                         help="Output video path. Defaults to a per-loop name.")
+    parser.add_argument("--max-frames", type=int, default=None,
+                        help="Stop after N frames: replayed frames [open] or 0.1 s simulation "
+                             "ticks [closed, live-open]. Unset: run to the end / until Ctrl+C.")
 
     # CARLA connection (override to run alongside other simulators on one host).
     parser.add_argument("--carla-host", default="localhost", help="CARLA server host.")
@@ -108,6 +111,8 @@ def main(argv=None, preset_loop=None):
     parser = build_parser(preset_loop=preset_loop)
     args = parser.parse_args(argv)
     loop = preset_loop or args.loop
+    if args.max_frames is not None and args.max_frames < 1:
+        parser.error("--max-frames must be at least 1.")
     if args.control_steps is not None:
         if args.async_mode:
             parser.error("--control-steps is for the sync closed loop; drop --async.")
