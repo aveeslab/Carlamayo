@@ -50,7 +50,7 @@ def build_parser(preset_loop=None):
     )
     parser.add_argument(
         "--oom-free", dest="oom_free", action="store_true",
-        help="Use OOM-free CPU<->GPU demand layering (Alpamayo 1.5 only).",
+        help="Use OOM-free CPU<->GPU demand layering (Alpamayo 1.5 and 2).",
     )
     parser.add_argument("--oom-free-headroom-gb", type=float, default=None,
                         help="OOM-free: VRAM (GB) reserved for activation spikes.")

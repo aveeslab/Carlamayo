@@ -91,12 +91,6 @@ class Alpamayo15Adapter(AlpamayoAdapter):
             "ego_history_rot": hist_rot,
         }
 
-    @staticmethod
-    def _prime_oom_pipeline(model):
-        pipeline = getattr(model, "_oom_pipeline", None)
-        if pipeline is not None:
-            pipeline.start_iteration()
-
     def run_inference(
         self, model, processor, data,
         navigation_text=None, navigation_weight=1.0, vlm_generate_timing=None,

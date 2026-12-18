@@ -48,6 +48,13 @@ class AlpamayoAdapter(ABC):
     def num_cameras(self) -> int:
         return len(self.source_camera_configs)
 
+    @staticmethod
+    def _prime_oom_pipeline(model: Any) -> None:
+        """Reset the ``--oom-free`` streaming pipeline, if attached, before an inference."""
+        pipeline = getattr(model, "_oom_pipeline", None)
+        if pipeline is not None:
+            pipeline.start_iteration()
+
     @abstractmethod
     def load_model(
         self,

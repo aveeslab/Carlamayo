@@ -39,7 +39,7 @@ def test_capability_matrix():
     r1, a15, a2 = get_adapter("1"), get_adapter("1.5"), get_adapter("2")
     assert (r1.supports_navigation, r1.supports_vqa, r1.supports_oom_free) == (False, False, False)
     assert (a15.supports_navigation, a15.supports_vqa, a15.supports_oom_free) == (True, True, True)
-    assert (a2.supports_navigation, a2.supports_vqa, a2.supports_oom_free) == (True, True, False)
+    assert (a2.supports_navigation, a2.supports_vqa, a2.supports_oom_free) == (True, True, True)
     edge = get_adapter("2-edge")
     assert (edge.supports_navigation, edge.supports_vqa, edge.supports_oom_free) == (
         True, True, False

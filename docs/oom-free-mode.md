@@ -1,6 +1,7 @@
 # OOM-Free Mode (CPU↔GPU Demand Layering)
 
-`--oom-free` runs Alpamayo 1.5 with **CPU↔GPU demand layering** from
+`--oom-free` runs Alpamayo 1.5 (`--version 1.5`) or Alpamayo 2 Super
+(`--version 2`) with **CPU↔GPU demand layering** from
 [`third_party/oom-free-alpamayo`](../third_party/oom-free-alpamayo) instead of
 loading the whole model onto the GPU. Alpamayo's VLM / ViT / Expert transformer
 layers are kept in pinned host memory and streamed to the GPU on demand, while
@@ -36,7 +37,8 @@ This step is optional: `module/oom_offload.py` falls back to adding the
 submodule directory to `sys.path`, so `--oom-free` also works with just the
 submodule checked out.
 
-It also needs enough host RAM to hold the full weights (**≥ 22 GB DRAM**) and a
+It also needs enough host RAM to hold the full weights (**≥ 22 GB DRAM** for
+Alpamayo 1.5, **≥ 68 GiB** for Alpamayo 2 Super, plus what CARLA uses) and a
 CUDA GPU. No separate profiling step or `config.json` is required — the residency
 plan is computed at load time (see below).
 
@@ -46,6 +48,7 @@ Open-loop (no CARLA needed):
 
 ```bash
 python carlamayo.py --loop open --version 1.5 --oom-free
+python carlamayo.py --loop open --version 2 --oom-free
 ```
 
 Closed-loop (keep CARLA running the whole time):
@@ -91,3 +94,24 @@ a fully-resident model — the more layers that must be streamed (i.e. the less
 free VRAM), the slower it gets. PCIe link width matters a lot: a GPU in an x8
 slot streams at half the bandwidth of x16. For closed-loop driving, `--async`
 keeps the simulation ticking while inference runs in the background.
+
+## Alpamayo 2 Super
+
+Alpamayo 2 Super has the same Qwen3-VL backbone as Alpamayo 1.5 and runs ViT,
+VLM and Expert in the same order per inference, so it uses the same pipeline.
+Only its expert layers sit one level deeper (`model.expert.expert.layers`).
+
+Its size changes the trade-off. The streamed stacks are 64 VLM layers of
+0.91 GiB each (58.1 GiB), 27 ViT blocks (0.77 GiB) and 64 Expert layers
+(4.5 GiB). About 3.3 GiB of embeddings, output head and projections stay
+resident. On a 32 GB GPU that also runs a CARLA server using 6 GB, the planner
+keeps about 17 VLM layers resident, so each generated token streams about
+43 GiB. Over PCIe 5.0 x16 (64 GB/s) that takes at least 0.7 s per token, and
+one inference takes tens of seconds. These figures are estimates from the
+checkpoint's tensor sizes and the planner above.
+
+The synchronous closed loop calls the model at every 0.1 s tick, so each
+simulated second costs ten inferences. `--async` does not help here: the ego
+brakes once its trajectory is older than `TRAJECTORY_MAX_AGE_SEC` (3 s). Use
+OOM-free mode for Alpamayo 2 in open loop or for short synchronous closed-loop
+runs, and use 4-bit `--quantization` where full precision is not required.

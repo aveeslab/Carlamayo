@@ -4,7 +4,8 @@ Alpamayo 2 consumes the seven-camera PhysicalAI source ring and selects a fixed
 six-camera profile per task via ``select_task_input``. It supports navigation text
 conditioning (the released single-GPU path has no classifier-free-guidance sampler,
 so non-1.0 weights fall back to plain conditioning) and VQA through the release
-no-special-token text pipeline. OOM-free demand layering is 1.5-only and unavailable.
+no-special-token text pipeline. ``--oom-free`` streams its VLM / ViT / Expert layers
+from pinned host memory through ``module.oom_offload``, as for Alpamayo 1.5.
 """
 
 from __future__ import annotations
@@ -29,14 +30,16 @@ class Alpamayo2Adapter(AlpamayoAdapter):
 
     supports_navigation = True
     supports_vqa = True
-    supports_oom_free = False
+    supports_oom_free = True
 
     def load_model(
         self, use_quantization=False, device_map="auto", oom_free=False, oom_kwargs=None,
         max_memory=None,
     ):
         if oom_free:
-            raise ValueError("OOM-free demand layering is not supported for Alpamayo 2.")
+            from module.oom_offload import load_offloaded_alpamayo2
+
+            return load_offloaded_alpamayo2(self.model_id, **(oom_kwargs or {}))
 
         from alpamayo2_super import helper
         from alpamayo2_super.models.alpamayo2_super import Alpamayo2Super
@@ -169,6 +172,7 @@ class Alpamayo2Adapter(AlpamayoAdapter):
             "cuda",
         )
 
+        self._prime_oom_pipeline(model)
         with (
             optimized_vlm_generate(model, disable_output_logits=True, timing=vlm_generate_timing),
             torch.inference_mode(),
@@ -200,6 +204,7 @@ class Alpamayo2Adapter(AlpamayoAdapter):
         )
         model_inputs = helper.to_device(model_inputs, "cuda")
 
+        self._prime_oom_pipeline(model)
         with torch.inference_mode(), torch.autocast("cuda", dtype=torch.bfloat16):
             return generate_text(
                 model, model_inputs,
