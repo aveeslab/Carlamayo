@@ -77,7 +77,7 @@ def _check_capabilities(adapter, args):
     if args.oom_free and not adapter.supports_oom_free:
         raise SystemExit(
             f"{adapter.display_name} does not support OOM-free demand layering "
-            "(available for --version 1.5 only)."
+            "(available for --version 1.5 and 2)."
         )
     if args.oom_free and args.quantization:
         raise SystemExit("--oom-free and --quantization are mutually exclusive.")
