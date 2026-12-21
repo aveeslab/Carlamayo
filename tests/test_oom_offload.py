@@ -5,7 +5,7 @@ import torch
 from torch import nn
 
 from module.adapters import SUPPORTED_VERSIONS, get_adapter
-from module.oom_offload import move_resident_tensors, resident_tensors
+from module.oom_offload import drop_stale_prefetches, move_resident_tensors, resident_tensors
 
 
 def _layer():
@@ -91,3 +91,22 @@ def test_every_version_primes_an_attached_pipeline():
         get_adapter(version)._prime_oom_pipeline(model)
     assert model._oom_pipeline.starts == len(SUPPORTED_VERSIONS)
     get_adapter("1")._prime_oom_pipeline(SimpleNamespace())  # no pipeline attached
+
+
+def test_a_pass_drops_the_other_modules_prefetches():
+    vlm, vit, expert = (nn.ModuleList(nn.Linear(4, 4) for _ in range(2)) for _ in range(3))
+    pipeline = SimpleNamespace(
+        vlm_hook=SimpleNamespace(dma_done={0: "event"}),
+        vis_hook=SimpleNamespace(dma_done={0: "event"}),
+        exp_hook=SimpleNamespace(dma_done={1: "event"}),
+    )
+    drop_stale_prefetches(pipeline, vlm, vit, expert)
+    x = torch.randn(1, 4)
+
+    vit[1](x)  # only a stack's first layer starts a pass
+    assert pipeline.vlm_hook.dma_done and pipeline.exp_hook.dma_done
+
+    out = vit[0](x)  # e.g. 1.5 CFG: the ViT runs again after the VLM prefetched
+    assert pipeline.vlm_hook.dma_done == {} and pipeline.exp_hook.dma_done == {}
+    assert pipeline.vis_hook.dma_done == {0: "event"}
+    torch.testing.assert_close(out, nn.functional.linear(x, vit[0].weight, vit[0].bias))

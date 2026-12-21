@@ -34,6 +34,7 @@ Design notes
 """
 
 import sys
+from functools import partial
 from pathlib import Path
 
 import torch
@@ -121,6 +122,26 @@ def move_resident_tensors(model, streamed_layers, device) -> None:
         tensor.data = tensor.data.to(target)
 
 
+def drop_stale_prefetches(pipeline, vlm_layers, vit_blocks, expert_layers) -> None:
+    """Make each stack's first layer drop the other two hooks' pending prefetches.
+
+    The VLM, ViT and Expert hooks share two GPU slots, so a prefetch is valid only
+    until another module runs, but the pinned ``TriHookPipeline`` trusts it longer.
+    Alpamayo 1.5's CFG sampler runs the ViT again after a VLM pass whose auto-restart
+    prefetched the first VLM layers; the next VLM pass then read the weights the ViT
+    left in the slots. Layers whose prefetch is dropped load synchronously.
+    """
+    hooks = (pipeline.vlm_hook, pipeline.vis_hook, pipeline.exp_hook)
+    for own, layers in zip(hooks, (vlm_layers, vit_blocks, expert_layers)):
+        others = [h for h in hooks if h is not own]
+        layers[0].register_forward_pre_hook(partial(_clear_prefetches, others))
+
+
+def _clear_prefetches(hooks, _module, _inputs):
+    for hook in hooks:
+        hook.dma_done.clear()
+
+
 def attach_demand_layering(
     model,
     vlm_layers,
@@ -195,6 +216,7 @@ def attach_demand_layering(
     model._oom_pipeline = TriHookPipeline(
         vlm_layers, vit_blocks, expert_layers, vlm_resident=resident, device=device
     )
+    drop_stale_prefetches(model._oom_pipeline, vlm_layers, vit_blocks, expert_layers)
 
     torch.cuda.synchronize(device)
     if verbose:
