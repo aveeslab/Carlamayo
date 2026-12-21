@@ -25,10 +25,10 @@ Pick the model with `--version`. All four are tracked as git submodules under
 
 | `--version` | Model | Package | Cameras | Navigation | VQA | OOM-free |
 |-------------|-------|---------|---------|------------|-----|----------|
-| `1`   | [Alpamayo-R1-10B](https://huggingface.co/nvidia/Alpamayo-R1-10B)   | `alpamayo_r1`    | 4 | – | – | – |
+| `1`   | [Alpamayo-R1-10B](https://huggingface.co/nvidia/Alpamayo-R1-10B)   | `alpamayo_r1`    | 4 | – | – | ✅ |
 | `1.5` | [Alpamayo-1.5-10B](https://huggingface.co/nvidia/Alpamayo-1.5-10B) | `alpamayo1_5`    | 4 | ✅ (+CFG) | ✅ | ✅ |
-| `2`   | [Alpamayo2-Super](https://huggingface.co/nvidia/Alpamayo2-Super)   | `alpamayo2_super`| 7-cam ring → 6 per task | ✅ | ✅ | – |
-| `2-edge` | [Alpamayo2-Edge](https://huggingface.co/nvidia/Alpamayo2-Edge)  | `alpamayo2_edge` | 6 (no rear tele) | ✅ | ✅ | – |
+| `2`   | [Alpamayo2-Super](https://huggingface.co/nvidia/Alpamayo2-Super)   | `alpamayo2_super`| 7-cam ring → 6 per task | ✅ | ✅ | ✅ |
+| `2-edge` | [Alpamayo2-Edge](https://huggingface.co/nvidia/Alpamayo2-Edge)  | `alpamayo2_edge` | 6 (no rear tele) | ✅ | ✅ | ✅ |
 
 Alpamayo 2 Edge needs Transformers 5, so it runs in its own environment (see
 [Environment Setup](docs/environment-setup.md)). Its driving prompt always carries a
@@ -70,7 +70,9 @@ python carlamayo.py --loop open --version 1 --data-root carla_data
 
 > ⚠️ Alpamayo 2 is a 34B model (~70 GB VRAM in bf16). Run the CARLA server on a
 > separate GPU when one GPU cannot host both. For the 10B versions the 4-bit
-> `--quantization` path or `--oom-free` (1.5 only) reduces VRAM.
+> `--quantization` path reduces VRAM. `--oom-free` keeps any version at full precision
+> on a smaller GPU by streaming its layers from host RAM (≥ 68 GiB for Alpamayo 2), at a
+> higher latency (see [OOM-Free Mode](docs/oom-free-mode.md)).
 
 ## Installation
 
@@ -110,7 +112,7 @@ The closed-loop runner supports `normal`, `navigation`, and `vqa` modes through
 ├── third_party/alpamayo1.5/     # NVIDIA Alpamayo 1.5 git submodule (--version 1.5).
 ├── third_party/alpamayo2/       # NVIDIA Alpamayo 2 Super git submodule (--version 2).
 ├── third_party/alpamayo2-edge/  # NVIDIA Alpamayo 2 Edge git submodule (--version 2-edge).
-├── third_party/oom-free-alpamayo/ # OOM-free demand-layering submodule (1.5 --oom-free).
+├── third_party/oom-free-alpamayo/ # OOM-free demand-layering submodule (--oom-free).
 ├── .github/workflows/ci.yml     # Lightweight GitHub Actions test workflow.
 ├── pyproject.toml               # Python project metadata and Ruff configuration.
 └── requirements-*.txt           # Alpamayo runtime and CARLA 0.9.16 packages.
@@ -132,7 +134,7 @@ config.attn_implementation = "sdpa"
 
 If you encounter OOM errors:
 
-1. Use **OOM-free mode** (`--oom-free`, Alpamayo 1.5 only). See [OOM-Free Mode](docs/oom-free-mode.md).
+1. Use **OOM-free mode** (`--oom-free`). See [OOM-Free Mode](docs/oom-free-mode.md).
 2. Try 4-bit quantization with `--quantization`, or keep full precision and offload the
    layers that do not fit to CPU RAM with `--max-gpu-memory-gb <GB>` (much slower).
 3. Run the CARLA server on a different GPU than the model.

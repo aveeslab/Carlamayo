@@ -50,7 +50,7 @@ def build_parser(preset_loop=None):
     )
     parser.add_argument(
         "--oom-free", dest="oom_free", action="store_true",
-        help="Use OOM-free CPU<->GPU demand layering (Alpamayo 1.5 only).",
+        help="Stream the model's layers from host RAM (OOM-free demand layering).",
     )
     parser.add_argument("--oom-free-headroom-gb", type=float, default=None,
                         help="OOM-free: VRAM (GB) reserved for activation spikes.")
@@ -103,6 +103,8 @@ def main(argv=None, preset_loop=None):
     parser = build_parser(preset_loop=preset_loop)
     args = parser.parse_args(argv)
     loop = preset_loop or args.loop
+    if args.oom_free and (args.quantization or args.max_gpu_memory_gb is not None):
+        parser.error("--oom-free cannot be combined with --quantization or --max-gpu-memory-gb.")
 
     adapter = get_adapter(args.version)
 

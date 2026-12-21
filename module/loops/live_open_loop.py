@@ -33,13 +33,6 @@ from module.vlm_generate_optimization import VlmGenerateTiming
 
 
 def _check_capabilities(adapter, args):
-    if args.oom_free and not adapter.supports_oom_free:
-        raise SystemExit(
-            f"{adapter.display_name} does not support OOM-free demand layering "
-            "(available for --version 1.5 only)."
-        )
-    if args.oom_free and args.quantization:
-        raise SystemExit("--oom-free and --quantization are mutually exclusive.")
     if args.navigation_text and not adapter.supports_navigation:
         print(
             f"{adapter.display_name} has no navigation conditioning; "

@@ -7,7 +7,7 @@ This guide covers the required environments for CARLA data collection, Alpamayo 
 | Requirement | Specification |
 |-------------|---------------|
 | **Python** | 3.12.x for Alpamayo, 3.10.x for CARLA |
-| **GPU** | ≥24 GB VRAM for Alpamayo 1 / 1.5 (10B); ≥80 GB for Alpamayo 2 (34B); 4-bit `--quantization` or `--oom-free` (1.5) reduce VRAM |
+| **GPU** | ≥24 GB VRAM for Alpamayo 1 / 1.5 (10B); ≥80 GB for Alpamayo 2 (34B); 4-bit `--quantization` or `--oom-free` reduce VRAM |
 | **OS** | Linux tested |
 | **CARLA** | 0.9.16 |
 | **CUDA** | CUDA Toolkit 12.x with `nvcc`; `flash-attn` builds during install |
@@ -97,7 +97,7 @@ python -m ensurepip --upgrade
 python -m pip install --no-deps -e third_party/alpamayo1      # --version 1 (R1)
 python -m pip install --no-deps -e third_party/alpamayo1.5    # --version 1.5
 python -m pip install --no-deps -e third_party/alpamayo2      # --version 2
-python -m pip install --no-deps -e third_party/oom-free-alpamayo  # optional: --oom-free (1.5)
+python -m pip install --no-deps -e third_party/oom-free-alpamayo  # optional: --oom-free
 python -m pip install -r requirements-alpamayo.txt
 ```
 
@@ -129,7 +129,7 @@ source a_carla_venv/bin/activate
 uv sync --active
 python -m ensurepip --upgrade
 python -m pip install --no-deps -e third_party/alpamayo1 -e third_party/alpamayo1.5 -e third_party/alpamayo2
-python -m pip install --no-deps -e third_party/oom-free-alpamayo  # optional: --oom-free (1.5)
+python -m pip install --no-deps -e third_party/oom-free-alpamayo  # optional: --oom-free
 python -m pip install -r requirements-alpamayo.txt -r requirements-carla.txt
 ```
 

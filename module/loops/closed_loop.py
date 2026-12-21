@@ -74,13 +74,6 @@ def _check_capabilities(adapter, args):
             f"{adapter.display_name} does not support VQA mode. "
             "Use --version 1.5, 2 or 2-edge, or --mode normal."
         )
-    if args.oom_free and not adapter.supports_oom_free:
-        raise SystemExit(
-            f"{adapter.display_name} does not support OOM-free demand layering "
-            "(available for --version 1.5 only)."
-        )
-    if args.oom_free and args.quantization:
-        raise SystemExit("--oom-free and --quantization are mutually exclusive.")
 
 
 def run(adapter, args):

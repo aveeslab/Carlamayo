@@ -30,11 +30,6 @@ from module.open_loop_dataset import (
 
 
 def _load_model(adapter, args):
-    if args.oom_free and not adapter.supports_oom_free:
-        raise SystemExit(
-            f"{adapter.display_name} does not support OOM-free demand layering "
-            "(available for --version 1.5 only)."
-        )
     configure_cuda_linalg_library(args.cuda_linalg_library)
     return adapter.load_model(
         use_quantization=args.quantization,

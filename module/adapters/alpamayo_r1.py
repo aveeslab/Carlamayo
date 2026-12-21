@@ -25,19 +25,28 @@ class AlpamayoR1Adapter(AlpamayoAdapter):
 
     supports_navigation = False
     supports_vqa = False
-    supports_oom_free = False
 
     def load_model(
         self, use_quantization=False, device_map="auto", oom_free=False, oom_kwargs=None,
         max_memory=None,
     ):
-        if oom_free:
-            raise ValueError("OOM-free demand layering is not supported for Alpamayo 1 (R1).")
-
         from alpamayo_r1 import helper
         from alpamayo_r1.models.alpamayo_r1 import AlpamayoR1
 
-        if use_quantization:
+        if oom_free:
+            from module.oom_offload import attach_demand_layering
+
+            model = AlpamayoR1.from_pretrained(
+                self.model_id, dtype=torch.bfloat16, device_map="cpu"
+            )
+            attach_demand_layering(
+                model,
+                model.vlm.model.language_model.layers,
+                model.vlm.model.visual.blocks,
+                model.expert.layers,
+                **(oom_kwargs or {}),
+            )
+        elif use_quantization:
             from transformers import BitsAndBytesConfig
 
             quantization_config = BitsAndBytesConfig(
@@ -108,6 +117,7 @@ class AlpamayoR1Adapter(AlpamayoAdapter):
             "cuda",
         )
 
+        self._prime_oom_pipeline(model)
         with (
             optimized_vlm_generate(model, disable_output_logits=True, timing=vlm_generate_timing),
             torch.inference_mode(),

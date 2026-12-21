@@ -42,6 +42,12 @@ def test_parsed_defaults_and_overrides():
     assert args.output_video is None
 
 
+def test_oom_free_rejects_quantization_and_a_gpu_memory_cap():
+    for extra in (["--quantization"], ["--max-gpu-memory-gb", "20"]):
+        with pytest.raises(SystemExit):
+            carlamayo.main(["--version", "1", "--loop", "open", "--oom-free", *extra])
+
+
 def test_max_gpu_memory_caps_each_gpu_and_offloads_the_rest_to_cpu(monkeypatch):
     import torch
 

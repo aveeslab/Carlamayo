@@ -1,9 +1,8 @@
 """Adapter for Alpamayo 1.5, package ``alpamayo1_5``.
 
 1.5 keeps R1's four-camera trajectory + CoT core and adds navigation conditioning
-(with a classifier-free-guidance path), VQA text generation, and OOM-free CPU<->GPU
-demand layering. This adapter ports the previously validated ``module.inference``
-logic from the 1.5-only Carlamayo.
+(with a classifier-free-guidance path) and VQA text generation. This adapter ports
+the previously validated ``module.inference`` logic from the 1.5-only Carlamayo.
 """
 
 from __future__ import annotations
@@ -33,7 +32,6 @@ class Alpamayo15Adapter(AlpamayoAdapter):
 
     supports_navigation = True
     supports_vqa = True
-    supports_oom_free = True
 
     def load_model(
         self, use_quantization=False, device_map="auto", oom_free=False, oom_kwargs=None,
@@ -43,15 +41,23 @@ class Alpamayo15Adapter(AlpamayoAdapter):
 
         patch_legacy_hydra_targets()
 
-        if oom_free:
-            from module.oom_offload import load_offloaded_model
-
-            return load_offloaded_model(**(oom_kwargs or {}))
-
         from alpamayo1_5 import helper
         from alpamayo1_5.models.alpamayo1_5 import Alpamayo1_5
 
-        if use_quantization:
+        if oom_free:
+            from module.oom_offload import attach_demand_layering
+
+            model = Alpamayo1_5.from_pretrained(
+                self.model_id, dtype=torch.bfloat16, device_map="cpu"
+            )
+            attach_demand_layering(
+                model,
+                model.vlm.model.language_model.layers,
+                model.vlm.model.visual.blocks,
+                model.expert.layers,
+                **(oom_kwargs or {}),
+            )
+        elif use_quantization:
             from transformers import BitsAndBytesConfig
 
             quantization_config = BitsAndBytesConfig(
@@ -90,12 +96,6 @@ class Alpamayo15Adapter(AlpamayoAdapter):
             "ego_history_xyz": hist_xyz,
             "ego_history_rot": hist_rot,
         }
-
-    @staticmethod
-    def _prime_oom_pipeline(model):
-        pipeline = getattr(model, "_oom_pipeline", None)
-        if pipeline is not None:
-            pipeline.start_iteration()
 
     def run_inference(
         self, model, processor, data,

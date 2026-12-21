@@ -6,7 +6,8 @@ tele at -2/-1/-0.5/-0.1/0 s, the other four at -1/-0.1/0 s), 20 ego history pose
 navigation instruction in every driving prompt. VQA uses all six cameras at -0.3..0 s.
 The package needs Transformers 5, so it runs in its own environment. There is no
 classifier-free-guidance sampler, so non-1.0 navigation weights fall back to plain
-conditioning, and neither 4-bit quantization nor OOM-free offloading is provided.
+conditioning, and 4-bit quantization is not provided. ``--oom-free`` runs eagerly,
+without NVIDIA's compiled and CUDA-graph acceleration.
 """
 
 from __future__ import annotations
@@ -43,7 +44,6 @@ class Alpamayo2EdgeAdapter(AlpamayoAdapter):
 
     supports_navigation = True
     supports_vqa = True
-    supports_oom_free = False
 
     #: Edge requires a navigation instruction; this one is used when none is given.
     default_navigation_text = "Follow the road"
@@ -52,8 +52,6 @@ class Alpamayo2EdgeAdapter(AlpamayoAdapter):
         self, use_quantization=False, device_map="auto", oom_free=False, oom_kwargs=None,
         max_memory=None,
     ):
-        if oom_free:
-            raise ValueError("OOM-free demand layering is not supported for Alpamayo 2 Edge.")
         if use_quantization:
             raise ValueError("4-bit quantization is not supported for Alpamayo 2 Edge.")
 
@@ -63,12 +61,27 @@ class Alpamayo2EdgeAdapter(AlpamayoAdapter):
 
         # The 2B model fits on one GPU, so device_map / max_memory placement is not used.
         model, _loading_info = load_model(
-            self.model_id, revision=self.model_revision, attn_implementation="flash_attention_2"
+            self.model_id,
+            revision=self.model_revision,
+            attn_implementation="flash_attention_2",
+            device="cpu" if oom_free else "cuda",
         )
-        # NVIDIA's accelerated path (CLI --accel tuned): torch.compile + CUDA graphs for the
-        # prefill, CoT decode and trajectory expert. The first inference of each input shape
-        # compiles and captures its graphs, which takes tens of seconds.
-        enable_acceleration(model, AccelConfig(mode="tuned"))
+        if oom_free:
+            from module.oom_offload import attach_demand_layering
+
+            # Eager: CUDA graphs would replay the layers without the streaming hooks.
+            attach_demand_layering(
+                model,
+                model.vlm.model.language_model.layers,
+                model.vlm.model.visual.encoder.layers,
+                model.expert.expert.layers,
+                **(oom_kwargs or {}),
+            )
+        else:
+            # NVIDIA's accelerated path (CLI --accel tuned): torch.compile + CUDA graphs for
+            # the prefill, CoT decode and trajectory expert. The first inference of each input
+            # shape compiles and captures its graphs, which takes tens of seconds.
+            enable_acceleration(model, AccelConfig(mode="tuned"))
         processor = helper.get_processor(model.tokenizer, model.config)
         # prepare_model_inputs / prepare_vqa_inputs reload the processor from disk on every
         # call (~2 s, as long as the inference itself); reuse the one loaded here.
@@ -131,6 +144,7 @@ class Alpamayo2EdgeAdapter(AlpamayoAdapter):
             )
         sample = self.driving_sample(data, navigation_text)
         inputs = to_device(prepare_model_inputs(sample, model.config, model.tokenizer), "cuda")
+        self._prime_oom_pipeline(model)
         with (
             optimized_vlm_generate(model, disable_output_logits=True, timing=vlm_generate_timing),
             torch.inference_mode(),
@@ -157,6 +171,7 @@ class Alpamayo2EdgeAdapter(AlpamayoAdapter):
         inputs = prepare_vqa_inputs(
             self._camera_inputs(data, VQA_TICKS), model.config, model.tokenizer, question
         )
+        self._prime_oom_pipeline(model)
         with torch.inference_mode(), torch.autocast("cuda", dtype=torch.bfloat16):
             answer = generate_vqa_answer(model, to_device(inputs, "cuda"), max_new_tokens=256)
         return {"answer": answer}

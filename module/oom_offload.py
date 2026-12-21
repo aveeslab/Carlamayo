@@ -6,12 +6,17 @@
 """OOM-free Alpamayo loading via CPU<->GPU demand layering.
 
 This is the integration glue between Carlamayo and ``oom-free-alpamayo``
-(``third_party/oom-free-alpamayo``). When the entry scripts are run with
-``--oom-free``, Alpamayo's VLM / ViT / Expert transformer layers are kept in
-pinned host memory and streamed to the GPU on demand (``alpamayo_memopt``'s
-``TriHookPipeline``), while the always-resident modules and a planned subset of
-VLM layers stay on the GPU. This keeps Alpamayo's peak VRAM low enough to run
-**alongside a live CARLA server** without quantization or accuracy loss.
+(``third_party/oom-free-alpamayo``). With ``--oom-free``, Alpamayo's VLM / ViT /
+Expert transformer layers are kept in pinned host memory and streamed to the GPU
+on demand (``alpamayo_memopt``'s ``TriHookPipeline``), while every other module
+and a planned subset of VLM layers stay on the GPU. This keeps Alpamayo's peak
+VRAM low enough to run **alongside a live CARLA server** without quantization or
+accuracy loss.
+
+Every Alpamayo version has the same three stacks and runs them in the order the
+pipeline's shared GPU buffers require: ViT, then the VLM passes (prefill and each
+decode step), then the Expert passes (diffusion steps). Each version adapter loads
+its model on the CPU and hands its stacks to :func:`attach_demand_layering`.
 
 The residency plan (how many VLM layers stay GPU-resident) is computed at load
 time from the *currently free* VRAM, so it adapts automatically to however much
@@ -20,22 +25,18 @@ the running CARLA server is already using — no separate profiling step or
 
 Design notes
 ------------
-* The returned model is a normal :class:`alpamayo1_5.models.alpamayo1_5.Alpamayo1_5`
-  with a streaming pipeline attached as ``model._oom_pipeline``. ``module.inference``
-  calls ``model._oom_pipeline.start_iteration()`` before every inference, so the
-  rest of the open/closed-loop code paths are unchanged.
+* The model stays the normal Alpamayo model with a streaming pipeline attached as
+  ``model._oom_pipeline``. The version adapters call
+  ``model._oom_pipeline.start_iteration()`` before every inference, so the rest of
+  the open/closed-loop code paths are unchanged.
 * Offloading streams full-precision (bf16) layers, so it is mutually exclusive
   with ``--quantization``.
 """
 
-import os
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 
 import torch
-
-from . import config as cfg
 
 # Default activation/transient headroom (GB) reserved on top of essentials +
 # resident layers + double-flat-buffer, to absorb the ViT/diffusion activation
@@ -95,71 +96,77 @@ def plan_resident_layers(
     return resident, len(resident), max_possible
 
 
-def load_offloaded_model(
+def resident_tensors(model, streamed_layers):
+    """Yield each parameter and buffer of ``model`` outside ``streamed_layers`` once."""
+    streamed = {id(m) for layer in streamed_layers for m in layer.modules()}
+    seen = set()
+    for module in model.modules():
+        if id(module) in streamed:
+            continue
+        for tensor in (*module.parameters(recurse=False), *module.buffers(recurse=False)):
+            if id(tensor) not in seen:
+                seen.add(id(tensor))
+                yield tensor
+
+
+def move_resident_tensors(model, streamed_layers, device) -> None:
+    """Move every parameter and buffer outside ``streamed_layers`` to ``device``.
+
+    The streamed layers stay on the CPU for ``TriHookPipeline`` to pin. Tensors
+    move in place through ``.data``, which keeps parameter identity, so tied
+    weights and existing references stay valid.
+    """
+    target = torch.device(device)
+    for tensor in resident_tensors(model, streamed_layers):
+        tensor.data = tensor.data.to(target)
+
+
+def attach_demand_layering(
+    model,
+    vlm_layers,
+    vit_blocks,
+    expert_layers,
     device: str = "cuda",
     headroom_gb: float = DEFAULT_HEADROOM_GB,
     margin: int = DEFAULT_MARGIN,
     resident_override: int | None = None,
-    attn_implementation: str | None = None,
     verbose: bool = True,
-):
-    """Load Alpamayo 1.5 with CPU<->GPU demand layering (oom-free-alpamayo).
+) -> None:
+    """Stream a CPU-loaded Alpamayo model's VLM / ViT / Expert stacks from host RAM.
 
-    Mirrors ``module.inference.load_model`` (returns ``(model, processor)``) but
-    the model's VLM/ViT/Expert layers stream from pinned host memory and a
-    ``TriHookPipeline`` is attached as ``model._oom_pipeline``.
+    Moves everything outside the three stacks to ``device``, keeps the VLM layers
+    the residency plan picks there too, and attaches a ``TriHookPipeline`` that
+    streams the rest as ``model._oom_pipeline``.
     """
     _ensure_memopt_importable()
 
-    from alpamayo_memopt.models import TriHookPipeline, get_adapter
-    from alpamayo_memopt.profiler import (
-        get_vlm_layer_size_mb,
-        verify_cpu_can_hold_weights,
-    )
-    from alpamayo1_5 import helper
+    from alpamayo_memopt.models import TriHookPipeline
+    from alpamayo_memopt.profiler import get_vlm_layer_size_mb, interleaved_placement
 
     if not torch.cuda.is_available():
         raise RuntimeError("OOM-free offloading requires a CUDA device.")
 
-    device = str(device)
-    adapter = get_adapter("r15")
-
-    # Minimal argparse-like namespace the r15 adapter's loader reads. ``None``
-    # lets each knob resolve from env/config/fallback (HF cache by default).
-    args = SimpleNamespace(
-        alpamayo_src=None,
-        model_id=None,
-        model_cache_dir=None,
-        model_revision=None,
-        local_files_only=None,
-        attn_implementation=attn_implementation,
-        clip_id=None,
-        t0_us=None,
-        dataset_revisions=None,
-    )
-
-    if verbose:
-        print("[oom-free] Loading Alpamayo 1.5 onto CPU (no quantization)...")
-    loaded = adapter.load(args, config=None)
-
-    # Fail fast (and clearly) if host RAM cannot hold the weights.
-    verify_cpu_can_hold_weights(loaded.model)
+    vit_blocks, expert_layers = list(vit_blocks), list(expert_layers)
+    streamed = [*vlm_layers, *vit_blocks, *expert_layers]
+    # The pipeline's GPU slots are bf16; a tensor of another dtype would be cast silently.
+    dtypes = {t.dtype for layer in streamed for t in (*layer.parameters(), *layer.buffers())}
+    if dtypes != {torch.bfloat16}:
+        raise RuntimeError(f"OOM-free streams bf16 layers only; found {sorted(map(str, dtypes))}.")
 
     if verbose:
         print("[oom-free] Moving always-resident modules to GPU...")
-    adapter.setup_essentials(loaded, device)
+    move_resident_tensors(model, streamed, device)
     torch.cuda.synchronize(device)
 
     essentials_gb = torch.cuda.memory_allocated(device) / (1024 ** 3)
     free_after_essentials_gb = _free_vram_gb(device)
-    layer_size_mb = get_vlm_layer_size_mb(loaded.vlm_layers)
-    num_layers = len(loaded.vlm_layers)
+    layer_size_mb = get_vlm_layer_size_mb(vlm_layers)
+    num_layers = len(vlm_layers)
 
     if resident_override is not None:
-        from alpamayo_memopt.profiler import interleaved_placement
-
         n = max(0, min(int(resident_override), num_layers))
-        resident = interleaved_placement(n, num_layers) if n > 0 else []
+        # interleaved_placement always streams the last layer; honor an exact count.
+        resident = list(range(n)) if n == num_layers else interleaved_placement(n, num_layers)
         max_possible = n
     else:
         resident, _n, max_possible = plan_resident_layers(
@@ -182,25 +189,14 @@ def load_offloaded_model(
         print(f"[oom-free] Streaming {num_layers - len(resident)} VLM + all ViT + all Expert layers")
 
     for i in resident:
-        loaded.vlm_layers[i].to(device)
+        vlm_layers[i].to(device)
 
-    pipeline = TriHookPipeline(
-        loaded.vlm_layers,
-        loaded.vit_blocks,
-        loaded.expert_layers,
-        vlm_resident=resident,
-        device=device,
+    # The version adapters prime this (start_iteration) before each inference.
+    model._oom_pipeline = TriHookPipeline(
+        vlm_layers, vit_blocks, expert_layers, vlm_resident=resident, device=device
     )
-
-    model = loaded.model
-    processor = helper.get_processor(model.tokenizer)
-
-    # Attached so module.inference.{run_inference,run_vqa} prime the pipeline
-    # (start_iteration) before each inference without further script changes.
-    model._oom_pipeline = pipeline
 
     torch.cuda.synchronize(device)
     if verbose:
         used_gb = torch.cuda.memory_allocated(device) / (1024 ** 3)
         print(f"[oom-free] Alpamayo VRAM after setup: {used_gb:.2f} GB allocated")
-    return model, processor

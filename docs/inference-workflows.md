@@ -44,7 +44,7 @@ python carlamayo.py --loop open --version 2
 # equivalently: python carlamayo_open_loop.py --version 2
 ```
 
-Options: `--quantization` (4-bit), `--oom-free` (Alpamayo 1.5 only; see
+Options: `--quantization` (4-bit), `--oom-free` (see
 [OOM-Free Mode](oom-free-mode.md)), `--data-root <dir>`, `--output-video <path>`.
 
 Output: `carla_alpamayo_open_loop_result.mp4`
@@ -83,7 +83,7 @@ Mode-specific guides (navigation/VQA require `--version 1.5`, `2` or `2-edge`):
 - [VQA Mode](vqa-mode.md)
 
 Other options: `--quantization`, `--async` (non-blocking inference worker),
-`--oom-free` (Alpamayo 1.5). Example with OOM-free + async on a small GPU:
+`--oom-free`. Example with OOM-free + async on a small GPU:
 
 ```bash
 python carlamayo.py --loop closed --version 1.5 --mode normal --oom-free --async
@@ -108,7 +108,7 @@ source a2_carla_venv/bin/activate
 python carlamayo.py --loop live-open --version 2 --async
 ```
 
-Options: `--async`, `--quantization`, `--oom-free` (1.5), `--navigation-text`
+Options: `--async`, `--quantization`, `--oom-free`, `--navigation-text`
 (observation-only, for 1.5 / 2 / 2-edge), `--output-video <path>`. The model never controls
 the vehicle in this mode.
 
